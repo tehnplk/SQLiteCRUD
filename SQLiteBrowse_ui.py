@@ -98,25 +98,33 @@ class SQLiteBrowseUI(QMainWindow):
     def set_path_display(self, path: str) -> None:
         self.path_edit.setText(path)
 
-    def create_tab_with_buttons(self, table_name: str) -> tuple[QPushButton, QPushButton, QPushButton, QTableWidget]:
+    def create_tab_with_buttons(self, table_name: str) -> tuple[QPushButton, QPushButton, QPushButton, QPushButton, QPushButton, QTableWidget]:
         widget = QWidget()
         layout = QVBoxLayout(widget)
 
         # Button row: Add (+), Update (/), Delete (x)
         btn_layout = QHBoxLayout()
-        btn_add = QPushButton("➕ เพิ่ม")
+        btn_add = QPushButton("➕ เพิ่มแถว")
         btn_update = QPushButton("✅ ปรับปรุง")
-        btn_delete = QPushButton("🗑️ ลบ")
-        btn_add.setFixedSize(100, 32)
+        btn_delete = QPushButton("❌ ลบ")
+        btn_add_column = QPushButton("➕ Add Column")
+        btn_remove_column = QPushButton("🗑️ Remove Column")
+        btn_add.setFixedSize(110, 32)
         btn_update.setFixedSize(120, 32)
         btn_delete.setFixedSize(100, 32)
+        btn_add_column.setFixedSize(130, 32)
+        btn_remove_column.setFixedSize(150, 32)
         btn_add.setToolTip("เพิ่มแถวใหม่")
         btn_update.setToolTip("ปรับปรุงแถวที่เลือก")
         btn_delete.setToolTip("ลบแถวที่เลือก")
+        btn_add_column.setToolTip("เพิ่มคอลัมน์ใหม่")
+        btn_remove_column.setToolTip("ลบคอลัมน์ออกจากตาราง")
         btn_layout.addWidget(btn_add)
         btn_layout.addWidget(btn_update)
         btn_layout.addWidget(btn_delete)
         btn_layout.addStretch()
+        btn_layout.addWidget(btn_add_column)
+        btn_layout.addWidget(btn_remove_column)
         layout.addLayout(btn_layout)
 
         # Instruction label below buttons
@@ -128,7 +136,7 @@ class SQLiteBrowseUI(QMainWindow):
         table = QTableWidget()
         layout.addWidget(table)
         self.tabs.addTab(widget, table_name)
-        return btn_add, btn_update, btn_delete, table
+        return btn_add, btn_update, btn_delete, btn_add_column, btn_remove_column, table
 
     def show_tab_context_menu(self, pos: QPoint) -> str | None:
         tab_index = self.tabs.tabBar().tabAt(pos)

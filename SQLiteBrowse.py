@@ -5,7 +5,7 @@ from PyQt6.QtCore import Qt, QPoint, QSettings
 from PyQt6.QtGui import QFont, QIcon
 from PyQt6.QtWidgets import (
     QApplication, QFileDialog, QMessageBox, QTableWidget, QTableWidgetItem,
-    QWidget, QVBoxLayout, QDialog, QDialogButtonBox, QLineEdit, QFormLayout, QHBoxLayout, QPushButton
+    QWidget, QVBoxLayout, QDialog, QDialogButtonBox, QLineEdit, QFormLayout, QHBoxLayout, QPushButton, QInputDialog, QComboBox
 )
 from SQLiteBrowse_ui import SQLiteBrowseUI
 
@@ -123,12 +123,14 @@ class SQLiteBrowse(SQLiteBrowseUI):
             self._add_table_tab(t)
 
     def _add_table_tab(self, table_name: str) -> None:
-        btn_add, btn_update, btn_delete, table = self.create_tab_with_buttons(table_name)
+        btn_add, btn_update, btn_delete, btn_add_column, btn_remove_column, table = self.create_tab_with_buttons(table_name)
 
         # Connect per-tab buttons to CRUD actions for this table
         btn_add.clicked.connect(lambda checked=False, tn=table_name: self._add_row_for_table(tn))
         btn_update.clicked.connect(lambda checked=False, tn=table_name, tw=table: self._update_row_for_table(tn, tw))
         btn_delete.clicked.connect(lambda checked=False, tn=table_name, tw=table: self._delete_row_for_table(tn, tw))
+        btn_add_column.clicked.connect(lambda checked=False, tn=table_name: self._add_column_for_table(tn))
+        btn_remove_column.clicked.connect(lambda checked=False, tn=table_name: self._remove_column_for_table(tn))
         table.doubleClicked.connect(lambda index, tn=table_name, tw=table: self._update_row_for_table(tn, tw))
 
         self._load_table_preview(table_name, table)
@@ -165,6 +167,81 @@ class SQLiteBrowse(SQLiteBrowseUI):
         dlg = _RowEditDialog(self, self._conn, table_name, mode="add")
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._refresh_table(table_name)
+
+    def _add_column_for_table(self, table_name: str) -> None:
+        if not self._conn:
+            QMessageBox.warning(self, "คำเตือน", "ยังไม่ได้เปิดฐานข้อมูล")
+            return
+        dlg = _AddColumnDialog(self, table_name)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        col_name = dlg.name_edit.text().strip()
+        if not col_name:
+            return
+        col_type = dlg.type_combo.currentText()
+        size_text = dlg.size_edit.text().strip()
+
+        type_def = col_type
+        if size_text:
+            try:
+                size_val = int(size_text)
+                if size_val > 0:
+                    type_def = f"{col_type}({size_val})"
+            except ValueError:
+                pass
+
+        # ป้องกันไม่ให้มี double quote ในชื่อคอลัมน์ เพื่อความปลอดภัยของ SQL
+        safe_col_name = col_name.replace('"', "")
+        sql = f'ALTER TABLE "{table_name}" ADD COLUMN "{safe_col_name}" {type_def}'
+        try:
+            cur = self._conn.cursor()
+            # Log SQL to console explicitly for add-column operation
+            print(f"[SQL-ADD-COLUMN] {sql}")
+            cur.execute(sql)
+            self._conn.commit()
+            self._refresh_table(table_name)
+        except Exception as e:
+            # Log error and SQL to console for easier debugging
+            print(f"[EXCEPTION] Add column failed: {e} | SQL: {sql}")
+            QMessageBox.critical(self, "Error", str(e))
+
+    def _remove_column_for_table(self, table_name: str) -> None:
+        if not self._conn:
+            QMessageBox.warning(self, "คำเตือน", "ยังไม่ได้เปิดฐานข้อมูล")
+            return
+
+        cur = self._conn.cursor()
+        cur.execute(f'PRAGMA table_info("{table_name}")')
+        cols_info = cur.fetchall()
+        col_names = [info[1] for info in cols_info]
+        if not col_names:
+            QMessageBox.warning(self, "คำเตือน", "ไม่พบคอลัมน์ในตารางนี้")
+            return
+
+        col_name, ok = QInputDialog.getItem(
+            self,
+            "Remove Column",
+            "เลือกคอลัมน์ที่ต้องการลบ:",
+            col_names,
+            0,
+            False,
+        )
+        if not ok or not col_name:
+            return
+
+        safe_col_name = col_name.replace('"', "")
+        sql = f'ALTER TABLE "{table_name}" DROP COLUMN "{safe_col_name}"'
+        try:
+            # Log SQL to console explicitly for remove-column operation
+            print(f"[SQL-REMOVE-COLUMN] {sql}")
+            cur.execute(sql)
+            self._conn.commit()
+            self._refresh_table(table_name)
+        except Exception as e:
+            # Log error and SQL to console for easier debugging
+            print(f"[EXCEPTION] Remove column failed: {e} | SQL: {sql}")
+            QMessageBox.critical(self, "Error", str(e))
 
     def _update_row_for_table(self, table_name: str, table_widget: QTableWidget) -> None:
         if not self._conn:
@@ -236,6 +313,29 @@ class SQLiteBrowse(SQLiteBrowseUI):
                 break
 
 
+class _AddColumnDialog(QDialog):
+    def __init__(self, parent, table_name: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Add Column - {table_name}")
+        layout = QFormLayout(self)
+
+        self.name_edit = QLineEdit()
+        layout.addRow("Column name", self.name_edit)
+
+        self.type_combo = QComboBox()
+        self.type_combo.addItems(["TEXT", "INTEGER", "REAL", "BLOB", "NUMERIC"])
+        layout.addRow("Data type", self.type_combo)
+
+        self.size_edit = QLineEdit()
+        self.size_edit.setPlaceholderText("Size (optional, e.g. 50)")
+        layout.addRow("Size", self.size_edit)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addRow(buttons)
+
+
 class _RowEditDialog(QDialog):
     def __init__(self, parent, conn: sqlite3.Connection, table_name: str, *, mode: str, row_index: int = -1, table_widget: QTableWidget | None = None) -> None:
         super().__init__(parent)
@@ -305,6 +405,15 @@ class _RowEditDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+
+        # Add emoji icons to dialog buttons for clearer actions
+        ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        cancel_button = buttons.button(QDialogButtonBox.StandardButton.Cancel)
+        if ok_button is not None:
+            ok_button.setText("✅ ตกลง")
+        if cancel_button is not None:
+            cancel_button.setText("❌ ยกเลิก")
+
         layout.addRow(buttons)
 
     def accept(self) -> None:
